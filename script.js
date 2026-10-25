@@ -260,6 +260,16 @@ const DEFAULT_PRESENTERS = [
         ],
         confirmedSchedule: null
     },
+    {
+        id: "p_phd_2",
+        name: "서은경",
+        category: "박사졸업발표",
+        duration: 30,
+        thesisTitle: "학위청구논문 최종 디펜스",
+        location: "세미나실 1호",
+        reviewers: [],
+        confirmedSchedule: null
+    },
 
     // 2. 박사주제발표 (5명)
     {
@@ -441,6 +451,19 @@ function loadState() {
             ALL_PROF_NAMES.forEach(pName => {
                 if (!appState.profAvailability[pName]) appState.profAvailability[pName] = [];
             });
+
+            // 기본 명단 중 누락된 발표자가 있으면 자동 추가
+            let needsSave = false;
+            DEFAULT_PRESENTERS.forEach(def => {
+                if (!appState.presenters.some(p => p.id === def.id)) {
+                    appState.presenters.push(JSON.parse(JSON.stringify(def)));
+                    needsSave = true;
+                }
+            });
+            if (needsSave) {
+                appState.presenters.sort((a, b) => (presenterDefaultOrder(a.id) - presenterDefaultOrder(b.id)) || a.id.localeCompare(b.id));
+                saveState();
+            }
         } else {
             resetToDefaultData();
             return;
@@ -581,6 +604,22 @@ function applyPresentersSnapshot(snapshot) {
         }
         syncedPresenters[doc.id] = JSON.stringify(p);
     });
+
+    // 기본 명단(DEFAULT_PRESENTERS) 중 서버에 아직 없는 발표자가 있으면 자동 추가
+    const missingDefaults = DEFAULT_PRESENTERS.filter(def => !serverIds.has(def.id));
+    if (missingDefaults.length > 0 && !snapshot.metadata.fromCache) {
+        missingDefaults.forEach(def => {
+            const data = JSON.parse(JSON.stringify(def));
+            serverIds.add(def.id);
+            let p = appState.presenters.find(x => x.id === def.id);
+            if (!p) {
+                p = Object.assign({}, data);
+                appState.presenters.push(p);
+            }
+            syncedPresenters[def.id] = JSON.stringify(p);
+            firestoreDb.collection(FS_COL_PRESENTERS).doc(def.id).set(data).catch(handleSyncError);
+        });
+    }
 
     appState.presenters = appState.presenters.filter(p => serverIds.has(p.id));
     appState.presenters.sort((a, b) => (presenterDefaultOrder(a.id) - presenterDefaultOrder(b.id)) || a.id.localeCompare(b.id));
