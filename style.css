@@ -493,6 +493,10 @@ a {
 
 .legend-color-box.confirmed { background: #8b5cf6; }
 .legend-color-box.open { background: #d1fae5; border: 2px solid #34d399; }
+.legend-color-box.past {
+    background: repeating-linear-gradient(-45deg, #f8fafc, #f8fafc 3px, #e2e8f0 3px, #e2e8f0 6px);
+    border: 1px solid #cbd5e1;
+}
 
 .legend-cal-tip {
     color: var(--text-muted);
@@ -1367,6 +1371,10 @@ a {
 
 .legend-dot.golden { background: #10b981; }
 .legend-dot.confirmed { background: #8b5cf6; }
+.legend-dot.past {
+    background: repeating-linear-gradient(-45deg, #f8fafc, #f8fafc 3px, #e2e8f0 3px, #e2e8f0 6px);
+    border: 1px solid #cbd5e1;
+}
 
 .legend-tip {
     margin-left: auto;
@@ -2805,5 +2813,222 @@ html.modal-open {
     .celebrate-card.is-popping,
     .celebrate-emoji {
         animation: none;
+    }
+}
+
+/* ==========================================================================
+   주 단위 지난 일정 처리 (Past Week Styling)
+   ========================================================================== */
+.cal-day-cell.is-past-week {
+    background: repeating-linear-gradient(
+        -45deg,
+        #f8fafc,
+        #f8fafc 6px,
+        #f1f5f9 6px,
+        #f1f5f9 12px
+    );
+    border-color: #e2e8f0;
+    color: var(--text-muted);
+}
+
+.cal-day-cell.is-past-week:hover {
+    background: repeating-linear-gradient(
+        -45deg,
+        #f1f5f9,
+        #f1f5f9 6px,
+        #e2e8f0 6px,
+        #e2e8f0 12px
+    );
+    border-color: #cbd5e1;
+}
+
+.cal-day-cell.other-month.is-past-week {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.cal-day-cell.is-past-week .cal-day-num {
+    color: #94a3b8;
+}
+
+.cal-day-cell.is-past-week.is-holiday .cal-day-num {
+    color: #d48a92;
+}
+
+.cal-day-cell.is-past-week .cal-event-label {
+    color: #94a3b8;
+    opacity: 0.78;
+}
+
+.cal-day-cell.is-past-week .cal-event-label.is-holiday {
+    color: #d48a92;
+}
+
+.past-week-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: var(--radius-full);
+    background: #e2e8f0;
+    color: #64748b;
+    font-size: 0.64rem;
+    font-weight: 700;
+    line-height: 1.3;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+}
+
+.cal-slot-chip.confirmed-chip.is-past-chip {
+    background: #e2e8f0;
+    color: #64748b;
+    border-left-color: #94a3b8;
+    text-decoration: line-through;
+    text-decoration-color: #94a3b8;
+    opacity: 0.85;
+}
+
+.cal-day-cell.is-past-week .cal-prof-initials-wrap {
+    opacity: 0.38;
+    filter: grayscale(1);
+}
+
+.cal-day-cell.is-past-week .prof-initial-badge:hover {
+    transform: none;
+}
+
+/* 교수님 가능 날짜 선택 모드: 지난 주 비활성화 */
+.prof-cal-cell.pick-mode.is-past-week,
+.prof-cal-cell.pick-mode.is-past-week:hover {
+    cursor: not-allowed;
+    background: repeating-linear-gradient(
+        -45deg,
+        #f8fafc,
+        #f8fafc 6px,
+        #f1f5f9 6px,
+        #f1f5f9 12px
+    );
+    border-color: #e2e8f0;
+}
+
+.prof-cal-cell.pick-mode.is-past-week.is-full .cal-day-num {
+    color: #94a3b8;
+}
+
+.prof-cal-cell.pick-mode.is-past-week .pick-half {
+    opacity: 0.55;
+    cursor: not-allowed;
+    pointer-events: none;
+    background: #f8fafc;
+    border-color: #cbd5e1;
+    color: #94a3b8;
+}
+
+.prof-cal-cell.pick-mode.is-past-week .pick-half.is-on {
+    background: #e2e8f0;
+    border: 1px solid #cbd5e1;
+    color: #64748b;
+}
+
+#btnProfPickAll:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+    border-color: #cbd5e1;
+    color: #64748b;
+    background: #f1f5f9;
+}
+
+/* 발표자 표·명단·모달: 지난 확정 일정 배지 */
+.status-badge.confirmed.is-past-schedule {
+    background: #f1f5f9;
+    color: #64748b;
+    border-color: #cbd5e1;
+}
+
+.status-badge.confirmed.is-past-schedule .schedule-badge-text {
+    text-decoration: line-through;
+    text-decoration-color: #94a3b8;
+}
+
+.roster-round-line.is-past-schedule strong {
+    color: #94a3b8;
+    text-decoration: line-through;
+    text-decoration-color: #cbd5e1;
+}
+
+.past-schedule-tag {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 5px;
+    padding: 1px 5px;
+    border-radius: var(--radius-full);
+    background: #e2e8f0;
+    color: #475569;
+    font-size: 0.66rem;
+    font-weight: 700;
+    line-height: 1.3;
+    text-decoration: none;
+}
+
+/* 날짜별 상세 모달 & 일자별 상세 뷰: 지난 주 안내 배너 및 읽기 전용 */
+.past-week-notice {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    margin-bottom: 14px;
+    border-radius: var(--radius-md);
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+    color: #475569;
+    font-size: 0.84rem;
+    font-weight: 600;
+}
+
+.past-week-notice::before {
+    content: "🕒";
+    font-size: 0.95rem;
+    line-height: 1;
+}
+
+.daily-table.is-past-week .daily-time-row.is-past-row {
+    background: #f8fafc;
+}
+
+.daily-table.is-past-week .slot-prof-toggle:disabled,
+.daily-table.is-past-week .daily-cell-btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.65;
+    filter: grayscale(0.45);
+}
+
+/* 주차별 시간표: 지난 주 열 */
+.weekly-table th.is-past-week {
+    background: #e2e8f0;
+    color: #64748b;
+}
+
+.week-slot-cell.is-past-week {
+    background: repeating-linear-gradient(
+        -45deg,
+        #f8fafc,
+        #f8fafc 5px,
+        #f1f5f9 5px,
+        #f1f5f9 10px
+    );
+    color: #94a3b8;
+}
+
+.week-slot-cell.is-past-week.slot-confirmed {
+    background: #e2e8f0 !important;
+    color: #64748b;
+    border-color: #94a3b8 !important;
+}
+
+@media (max-width: 640px) {
+    .past-week-badge {
+        font-size: 0.54rem;
+        padding: 1px 4px;
     }
 }

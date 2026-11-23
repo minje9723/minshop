@@ -9,7 +9,7 @@
     <link rel="stylesheet" as="style" crossorigin
         href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css" />
     <!-- ?v= 값: style.css·firebase-config.js·script.js를 고쳐 배포할 때마다 세 곳 모두 같은 새 값으로 올림 (README 참고) -->
-    <link rel="stylesheet" href="style.css?v=20261026.01">
+    <link rel="stylesheet" href="style.css?v=20261123.01">
 </head>
 
 <body>
@@ -80,6 +80,7 @@
                     <div class="prof-cal-legend">
                         <span class="legend-chip-item"><span class="legend-color-box open"></span> 심사 오픈</span>
                         <span class="legend-chip-item"><span class="legend-color-box confirmed"></span> 심사 확정</span>
+                        <span class="legend-chip-item"><span class="legend-color-box past"></span> 지난 주</span>
                         <span class="legend-cal-tip">💡 날짜를 누르면 <strong>오전/오후별로 교수님 가능 일정을 지정하고 발표자를 확정/취소</strong>할 수
                             있습니다.</span>
                     </div>
@@ -270,6 +271,7 @@
                 <div class="calendar-legend">
                     <div class="legend-item"><span class="legend-dot golden"></span> 심사위원 전원 가능 (발표 가능)</div>
                     <div class="legend-item"><span class="legend-dot confirmed"></span> 심사일 확정</div>
+                    <div class="legend-item"><span class="legend-dot past"></span> 지난 주</div>
                     <span class="legend-tip">💡 날짜를 클릭하면 해당 일자의 오전/오후 상세 조율로 이동합니다.</span>
                 </div>
 
@@ -517,8 +519,8 @@
     <!-- Firebase (Firestore 실시간 공유 저장) -->
     <script src="https://www.gstatic.com/firebasejs/12.4.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/12.4.0/firebase-firestore-compat.js"></script>
-    <script src="firebase-config.js?v=20261026.01"></script>
-    <script src="script.js?v=20261026.01"></script>
+    <script src="firebase-config.js?v=20261123.01"></script>
+    <script src="script.js?v=20261123.01"></script>
 </body>
 
 </html>

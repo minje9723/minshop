@@ -74,6 +74,35 @@ function toDateStr(year, month, day) {
     return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+// 주 단위(월~일) 지난 일정 판별: 이번 주 월요일보다 이전 날짜는 모두 지난 주 처리
+function getCurrentWeekStartStr(now = new Date()) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const day = d.getDay();
+    d.setDate(d.getDate() + (day === 0 ? -6 : 1) - day);
+    return toDateStr(d.getFullYear(), d.getMonth() + 1, d.getDate());
+}
+
+function isPastWeekDate(dateStr) {
+    return !!dateStr && dateStr < getCurrentWeekStartStr();
+}
+
+function getDefaultScheduleMonth() {
+    const active = SCHEDULE_MONTHS.find(m => getWeekdays(m).some(w => !isPastWeekDate(w.dateStr)));
+    return active || SCHEDULE_MONTHS[SCHEDULE_MONTHS.length - 1];
+}
+
+function getDefaultScheduleDate() {
+    const all = getAllScheduleDates();
+    const todayStr = toDateStr(new Date().getFullYear(), new Date().getMonth() + 1, new Date().getDate());
+    return all.find(d => d >= todayStr) || all[all.length - 1];
+}
+
+function getDefaultWeekIndex() {
+    const weeks = getAllWeeks();
+    const idx = weeks.findIndex(w => !isPastWeekDate(w.days[0].dateStr));
+    return idx >= 0 ? idx : Math.max(0, weeks.length - 1);
+}
+
 // 해당 월의 평일(월~금) 목록
 function getWeekdays(month) {
     const days = [];
@@ -838,16 +867,22 @@ function getAllMatchPeriods(presenter, dateStr) {
     return PERIODS.filter(p => analyzeSlotForStudent(presenter, `${dateStr} ${p.key}`).isAllMatch).map(p => p.key);
 }
 
-// 심사위원 전원이 가능한 시간대 전체 (11~12월 평일 오전/오후)
+// 심사위원 전원이 가능한 시간대 전체 (11~12월 평일 오전/오후, 지난 주 제외)
 function findAllMatchSlots(presenter) {
-    return getAllScheduleDates().flatMap(dateStr =>
-        getAllMatchPeriods(presenter, dateStr).map(period => ({ dateStr, period }))
-    );
+    return getAllScheduleDates()
+        .filter(dateStr => !isPastWeekDate(dateStr))
+        .flatMap(dateStr =>
+            getAllMatchPeriods(presenter, dateStr).map(period => ({ dateStr, period }))
+        );
 }
 
 // 발표 예약(차수별): 시간 입력 확인 → 시간 겹침·기존 예약·심사위원 미지정 확인 → 저장. 저장했으면 true
 // round 생략 시 아직 예약하지 않은 가장 빠른 차수 (모두 예약된 경우 첫 차수를 변경)
 function confirmPresenterSchedule(presenter, dateStr, period, time, location, round) {
+    if (isPastWeekDate(dateStr)) {
+        alert("지난 주 일정은 예약하거나 변경할 수 없습니다.");
+        return false;
+    }
     if (!presenter) {
         alert("확정할 발표자를 먼저 선택해주세요.");
         return false;
@@ -953,27 +988,37 @@ function cancelConfirmationWithPrompt(presenter, round) {
 // 월~금 5열 캘린더 (앞뒤 빈칸은 이전/다음 달 날짜로 채움). fillDayCell(cell, weekday)로 각 날짜 칸을 채움
 function renderWeekdayCalendar(grid, month, fillDayCell) {
     grid.innerHTML = '';
-    const addPaddingCell = dayNum => {
+    const addPaddingCell = (year, m, dayNum) => {
         const cell = document.createElement('div');
-        cell.className = 'cal-day-cell other-month';
-        cell.innerHTML = `<div class="cal-day-header"><span class="cal-day-num">${dayNum}</span></div>`;
+        const dateStr = toDateStr(year, m, dayNum);
+        const past = isPastWeekDate(dateStr);
+        const isRowStart = grid.children.length % 5 === 0;
+        cell.className = `cal-day-cell other-month${past ? ' is-past-week' : ''}`;
+        cell.innerHTML = `<div class="cal-day-header"><span class="cal-day-num">${dayNum}</span>${past && isRowStart ? '<span class="past-week-badge">지난 주</span>' : ''}</div>`;
         grid.appendChild(cell);
     };
 
     const firstDayOfWeek = new Date(SCHEDULE_YEAR, month - 1, 1).getDay();
     const leadingPadding = (firstDayOfWeek >= 1 && firstDayOfWeek <= 5) ? firstDayOfWeek - 1 : 0;
-    const prevMonthDays = new Date(SCHEDULE_YEAR, month - 1, 0).getDate();
-    for (let p = leadingPadding - 1; p >= 0; p--) addPaddingCell(prevMonthDays - p);
+    const prevDate = new Date(SCHEDULE_YEAR, month - 1, 0);
+    const prevYear = prevDate.getFullYear();
+    const prevMonth = prevDate.getMonth() + 1;
+    const prevMonthDays = prevDate.getDate();
+    for (let p = leadingPadding - 1; p >= 0; p--) addPaddingCell(prevYear, prevMonth, prevMonthDays - p);
 
     const weekdays = getWeekdays(month);
     weekdays.forEach(w => {
         const cell = document.createElement('div');
-        fillDayCell(cell, w);
+        const isRowStart = grid.children.length % 5 === 0;
+        fillDayCell(cell, { ...w, isRowStart });
         grid.appendChild(cell);
     });
 
+    const nextDate = new Date(SCHEDULE_YEAR, month, 1);
+    const nextYear = nextDate.getFullYear();
+    const nextMonth = nextDate.getMonth() + 1;
     const trailingPadding = (5 - ((leadingPadding + weekdays.length) % 5)) % 5;
-    for (let t = 1; t <= trailingPadding; t++) addPaddingCell(t);
+    for (let t = 1; t <= trailingPadding; t++) addPaddingCell(nextYear, nextMonth, t);
 }
 
 // ==========================================================================
@@ -993,23 +1038,30 @@ function renderProfCalendarHero() {
     banner.hidden = !pickProf;
     document.querySelector('.legend-cal-tip').hidden = !!pickProf;   // '날짜를 누르면 현황 표' 안내는 전체 보기에서만
     if (pickProf) {
-        document.getElementById('btnProfPickAll').textContent =
-            isProfMonthFull(pickProf, month) ? `${month}월 전체 해제` : `${month}월 전체 가능`;
+        const pickAllBtn = document.getElementById('btnProfPickAll');
+        const hasEditable = getEditableMonthSlots(month).length > 0;
+        pickAllBtn.disabled = !hasEditable;
+        pickAllBtn.textContent = !hasEditable
+            ? `${month}월 일정 종료`
+            : (isProfMonthFull(pickProf, month) ? `${month}월 전체 해제` : `${month}월 전체 가능`);
     }
 
-    renderWeekdayCalendar(document.getElementById('profCalendarGrid'), month, (cell, { dateStr, dayNum }) => {
+    renderWeekdayCalendar(document.getElementById('profCalendarGrid'), month, (cell, { dateStr, dayNum, isRowStart }) => {
+        const isPast = isPastWeekDate(dateStr);
         const confirmedHere = getAllReservations().filter(({ r }) => r.date === dateStr)
             .sort((a, b) => a.r.time.localeCompare(b.r.time));
 
         let contentHtml = '';
         if (pickProf) {
             const isFullDay = PERIODS.every(p => isProfAvailable(pickProf, `${dateStr} ${p.key}`));
-            cell.className = `cal-day-cell prof-cal-cell pick-mode ${isFullDay ? 'is-full' : ''}`;
-            cell.title = isFullDay ? '누르면 오전·오후 한꺼번에 해제' : '누르면 오전·오후 한꺼번에 선택';
+            cell.className = `cal-day-cell prof-cal-cell pick-mode ${isFullDay ? 'is-full' : ''} ${isPast ? 'is-past-week' : ''}`;
+            cell.title = isPast
+                ? '지난 주 일정은 수정할 수 없습니다'
+                : (isFullDay ? '누르면 오전·오후 한꺼번에 해제' : '누르면 오전·오후 한꺼번에 선택');
             contentHtml = `<div class="pick-halves">${PERIODS.map(p => {
                 const on = isProfAvailable(pickProf, `${dateStr} ${p.key}`);
-                return `<button type="button" class="pick-half ${on ? 'is-on' : ''}" data-period="${p.key}"
-                                title="${p.label} ${p.range} · ${on ? '가능 (누르면 해제)' : '누르면 가능'}">${on ? '✓ ' : ''}${p.label}</button>`;
+                return `<button type="button" class="pick-half ${on ? 'is-on' : ''}" data-period="${p.key}" ${isPast ? 'disabled' : ''}
+                                title="${isPast ? '지난 주 일정' : `${p.label} ${p.range} · ${on ? '가능 (누르면 해제)' : '누르면 가능'}`}">${on ? '✓ ' : ''}${p.label}</button>`;
             }).join('')}</div>`;
         } else {
             // 표기 순서: 김 권 이 한 정 클 박 (그 외 성은 뒤, 같은 성은 기존 목록 순서 유지)
@@ -1019,13 +1071,15 @@ function renderProfCalendarHero() {
                 .map((n, idx) => ({ n, idx }))
                 .sort((a, b) => initialRank(a.n) - initialRank(b.n) || a.idx - b.idx)
                 .map(x => x.n);
-            // 심사위원 전원이 가능한 미확정 발표자가 있는 날 = 심사 가능일
-            const reviewable = appState.presenters
+            // 심사위원 전원이 가능한 미확정 발표자가 있는 날 = 심사 가능일 (지난 주는 제외)
+            const reviewable = isPast ? [] : appState.presenters
                 .filter(p => !isFullyReserved(p))
                 .map(p => ({ p, periods: getAllMatchPeriods(p, dateStr) }))
                 .filter(x => x.periods.length > 0);
-            cell.className = `cal-day-cell prof-cal-cell ${confirmedHere.length > 0 ? 'has-confirmed' : ''} ${reviewable.length ? 'is-reviewable' : ''}`;
-            if (reviewable.length) {
+            cell.className = `cal-day-cell prof-cal-cell ${confirmedHere.length > 0 ? 'has-confirmed' : ''} ${reviewable.length ? 'is-reviewable' : ''} ${isPast ? 'is-past-week' : ''}`;
+            if (isPast) {
+                cell.title = '지난 주 일정 (클릭하여 내역 확인)';
+            } else if (reviewable.length) {
                 const tip = reviewable.map(x => `${x.p.name}(${x.periods.map(k => getPeriod(k).label).join('/')})`).join(', ');
                 cell.title = `심사 오픈: ${tip}`;
             }
@@ -1034,7 +1088,7 @@ function renderProfCalendarHero() {
             contentHtml = confirmedHere.map(({ p: item, r }) => {
                 const roundText = getRequiredRounds(item).length > 1 ? ` ${roundName(item, r.round)}` : '';
                 return `
-                <div class="cal-slot-chip confirmed-chip" title="${item.name}${roundText} (${item.category}) ${r.time} 심사 확정">
+                <div class="cal-slot-chip confirmed-chip ${isPast ? 'is-past-chip' : ''}" title="${item.name}${roundText} (${item.category}) ${r.time} ${isPast ? '심사 종료' : '심사 확정'}">
                     <span class="chip-time">${r.time}</span> ${item.name}
                 </div>
             `;
@@ -1055,24 +1109,27 @@ function renderProfCalendarHero() {
         cell.innerHTML = `
             <div class="cal-day-header">
                 <span class="cal-day-num">${dayNum}</span>
+                ${isPast && isRowStart ? '<span class="past-week-badge">지난 주</span>' : ''}
             </div>
             ${event ? `<div class="cal-event-label ${event.holiday ? 'is-holiday' : ''}">${event.label}</div>` : ''}
             <div class="cal-day-content">${contentHtml}</div>
         `;
 
         if (pickProf) {
-            // 날짜 칸 = 하루 전체 선택/해제, [오전]/[오후] = 해당 칸만 (칸 클릭으로 번지지 않게 막음)
-            cell.addEventListener('click', () => {
-                toggleProfWholeDay(pickProf, dateStr);
-                renderAll();
-            });
-            cell.querySelectorAll('.pick-half').forEach(btn => {
-                btn.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    toggleProfAvailability(pickProf, `${dateStr} ${btn.dataset.period}`);
+            if (!isPast) {
+                // 날짜 칸 = 하루 전체 선택/해제, [오전]/[오후] = 해당 칸만 (칸 클릭으로 번지지 않게 막음)
+                cell.addEventListener('click', () => {
+                    toggleProfWholeDay(pickProf, dateStr);
                     renderAll();
                 });
-            });
+                cell.querySelectorAll('.pick-half').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        toggleProfAvailability(pickProf, `${dateStr} ${btn.dataset.period}`);
+                        renderAll();
+                    });
+                });
+            }
         } else {
             cell.addEventListener('click', () => {
                 openDateProfDetailModal(dateStr);
@@ -1083,6 +1140,7 @@ function renderProfCalendarHero() {
 
 // 교수님 한 분의 하루(오전·오후) 일괄 선택/해제: 둘 다 가능이면 해제, 아니면 둘 다 가능으로
 function toggleProfWholeDay(profName, dateStr) {
+    if (isPastWeekDate(dateStr)) return;
     const slots = PERIODS.map(p => `${dateStr} ${p.key}`);
     const allOn = slots.every(slot => isProfAvailable(profName, slot));
     slots.forEach(slot => {
@@ -1090,18 +1148,22 @@ function toggleProfWholeDay(profName, dateStr) {
     });
 }
 
-// 해당 월 평일의 오전·오후 슬롯 전체
-function getMonthSlots(month) {
-    return getWeekdays(month).flatMap(w => PERIODS.map(p => `${w.dateStr} ${p.key}`));
+// 해당 월 평일 중 지난 주를 제외한 오전·오후 슬롯 전체
+function getEditableMonthSlots(month) {
+    return getWeekdays(month)
+        .filter(w => !isPastWeekDate(w.dateStr))
+        .flatMap(w => PERIODS.map(p => `${w.dateStr} ${p.key}`));
 }
 
 function isProfMonthFull(profName, month) {
-    return getMonthSlots(month).every(slot => isProfAvailable(profName, slot));
+    const slots = getEditableMonthSlots(month);
+    return slots.length > 0 && slots.every(slot => isProfAvailable(profName, slot));
 }
 
-// 해당 월 평일 전체를 오전·오후 모두 가능(또는 전체 해제)으로 설정
+// 해당 월 평일(지난 주 제외)을 오전·오후 모두 가능(또는 전체 해제)으로 설정
 function setProfMonthAvailability(profName, month, available) {
-    const monthSlots = getMonthSlots(month);
+    const monthSlots = getEditableMonthSlots(month);
+    if (!monthSlots.length) return;
     const current = appState.profAvailability[profName] || [];
     appState.profAvailability[profName] = available
         ? [...new Set([...current, ...monthSlots])]
@@ -1138,18 +1200,20 @@ function renderProfFilterChips() {
  */
 function openDateProfDetailModal(dateStr) {
     const { y, m, d, dayName } = formatDateWithDay(dateStr);
+    const isPast = isPastWeekDate(dateStr);
     appState.detailModalDate = dateStr;
 
-    document.getElementById('dateProfDetailTitle').textContent = `${y}년 ${m}월 ${d}일 (${dayName}요일) 심사 예약`;
+    document.getElementById('dateProfDetailTitle').textContent = `${y}년 ${m}월 ${d}일 (${dayName}요일) ${isPast ? '지난 심사 내역' : '심사 예약'}`;
 
     document.getElementById('dateProfDetailContent').innerHTML = `
+        ${isPast ? '<div class="past-week-notice">지난 주 일정입니다. 예약 내역과 참석 가능 기록만 확인할 수 있습니다.</div>' : ''}
         <div id="dateDetailReservations" class="date-detail-reservations" style="margin-bottom:14px;"></div>
         <div class="mobile-table-scroll-wrap" style="overflow-x:auto; -webkit-overflow-scrolling:touch;">
-        <table class="daily-table date-detail-table">
+        <table class="daily-table date-detail-table ${isPast ? 'is-past-week' : ''}">
             <thead>
                 <tr>
                     <th style="width: 95px;" class="center">시간대</th>
-                    <th>참석 가능 교수님 (눌러서 지정)</th>
+                    <th>참석 가능 교수님 ${isPast ? '(기록)' : '(눌러서 지정)'}</th>
                     <th style="width: 250px;">발표자 선택 · 발표 시간 입력</th>
                     <th style="width: 190px;" class="center">예약 완료</th>
                 </tr>
@@ -1169,6 +1233,7 @@ function refreshDateDetailRows() {
     const tbody = document.querySelector('#dateProfDetailContent tbody');
     if (!dateStr || !tbody) return;
 
+    const isPast = isPastWeekDate(dateStr);
     const drafts = {};
     tbody.querySelectorAll('tr[data-period]').forEach(tr => {
         const sel = tr.querySelector('.slot-presenter-select');
@@ -1184,22 +1249,23 @@ function refreshDateDetailRows() {
         const reserved = getAllReservations()
             .filter(({ r }) => r.date === dateStr)
             .sort((a, b) => a.r.time.localeCompare(b.r.time));
-        const availHtml = PERIODS.map(per => {
+        const availSection = isPast ? '' : (`<h4 class="form-section-title" style="margin:0 0 8px;">✅ 심사 가능 발표자</h4>` + PERIODS.map(per => {
             const names = appState.presenters
                 .filter(p => !isFullyReserved(p) && !getReservations(p).some(r => r.date === dateStr))
                 .filter(p => analyzeSlotForStudent(p, `${dateStr} ${per.key}`).isAllMatch)
                 .map(p => p.name);
             return `<div class="slot-candidate-count ${names.length ? 'has-candidates' : ''}"><strong>${per.label}</strong> ✓ 심사 가능: ${names.length ? names.join(', ') : '없음'}</div>`;
-        }).join('');
-        resBox.innerHTML = `<h4 class="form-section-title" style="margin:0 0 8px;">✅ 심사 가능 발표자</h4>${availHtml}`
-            + `<h4 class="form-section-title" style="margin:14px 0 8px;">📌 예약 내역 (${reserved.length}건)</h4>`
+        }).join(''));
+        resBox.innerHTML = availSection
+            + `<h4 class="form-section-title" style="margin:${isPast ? '0' : '14px'} 0 8px;">📌 예약 내역 (${reserved.length}건)</h4>`
             + (reserved.length
-                ? `<div class="slot-confirmed-row">${reserved.map(({ p, r }) => `<span class="status-badge confirmed">${r.time}~${getEndTime30Min(r.time)} ${p.name}${getRequiredRounds(p).length > 1 ? ` ${roundName(p, r.round)}` : ''} <button type="button" class="btn-modal-cancel-slot badge-cancel-x" data-id="${p.id}" data-round="${r.round}" title="예약 취소" aria-label="취소">✕</button></span>`).join('')}</div>`
+                ? `<div class="slot-confirmed-row">${reserved.map(({ p, r }) => `<span class="status-badge confirmed ${isPast ? 'is-past-schedule' : ''}"><span class="schedule-badge-text">${r.time}~${getEndTime30Min(r.time)} ${p.name}${getRequiredRounds(p).length > 1 ? ` ${roundName(p, r.round)}` : ''}</span>${isPast ? '<span class="past-schedule-tag">지남</span>' : ` <button type="button" class="btn-modal-cancel-slot badge-cancel-x" data-id="${p.id}" data-round="${r.round}" title="예약 취소" aria-label="취소">✕</button>`}</span>`).join('')}</div>`
                 : '<div class="presenter-list-pending">이 날짜에 예약된 발표가 없습니다.</div>');
     }
 }
 
 function buildDateDetailRow(dateStr, period, draft) {
+    const isPast = isPastWeekDate(dateStr);
     const slot = `${dateStr} ${period.key}`;
     const confirmedHere = getAllReservations()
         .filter(({ r }) => r.date === dateStr && schedulePeriod(r) === period.key)
@@ -1208,8 +1274,8 @@ function buildDateDetailRow(dateStr, period, draft) {
     const profToggles = ALL_PROF_NAMES.map(name => {
         const on = isProfAvailable(name, slot);
         const typeClass = getProfType(name) === 'external' ? 'is-ext' : 'is-int';
-        return `<button type="button" class="slot-prof-toggle ${typeClass} ${on ? 'is-on' : ''}" data-prof="${name}" data-period="${period.key}"
-                        title="${name} · ${on ? '참석 가능 (누르면 해제)' : '미지정 (누르면 참석 가능)'}">${getProfShortName(name)}</button>`;
+        return `<button type="button" class="slot-prof-toggle ${typeClass} ${on ? 'is-on' : ''}" data-prof="${name}" data-period="${period.key}" ${isPast ? 'disabled' : ''}
+                        title="${name} · ${isPast ? (on ? '참석 가능 기록' : '미지정') : (on ? '참석 가능 (누르면 해제)' : '미지정 (누르면 참석 가능)')}">${getProfShortName(name)}</button>`;
     }).join('');
 
     const candidates = [];
@@ -1228,22 +1294,23 @@ function buildDateDetailRow(dateStr, period, draft) {
     };
 
     const confirmedList = confirmedHere.map(({ p, r }) => `
-        <span class="status-badge confirmed">
-            ${r.time} ${p.name}${getRequiredRounds(p).length > 1 ? ` ${roundName(p, r.round)}` : ''}
-            <button type="button" class="btn-modal-cancel-slot badge-cancel-x" data-id="${p.id}" data-round="${r.round}" title="예약 취소" aria-label="취소">✕</button>
+        <span class="status-badge confirmed ${isPast ? 'is-past-schedule' : ''}">
+            <span class="schedule-badge-text">${r.time} ${p.name}${getRequiredRounds(p).length > 1 ? ` ${roundName(p, r.round)}` : ''}</span>
+            ${isPast ? '<span class="past-schedule-tag">지남</span>' : `<button type="button" class="btn-modal-cancel-slot badge-cancel-x" data-id="${p.id}" data-round="${r.round}" title="예약 취소" aria-label="취소">✕</button>`}
         </span>
     `).join('');
 
     const draftPresenter = appState.presenters.find(p => p.id === draft.presenterId);
 
     return `
-        <tr class="daily-time-row ${confirmedHere.length ? 'is-confirmed-row' : ''}" data-period="${period.key}">
+        <tr class="daily-time-row ${confirmedHere.length ? 'is-confirmed-row' : ''} ${isPast ? 'is-past-row' : ''}" data-period="${period.key}">
             <td class="center slot-period-cell">
                 <strong>${period.label}</strong>
                 <span>${period.range}</span>
             </td>
             <td class="slot-prof-cell">${profToggles}</td>
             <td>
+                ${isPast ? '<div class="presenter-list-pending" style="font-size:0.8rem; text-align:center;">지난 주 일정 (예약 불가)</div>' : `
                 <div class="slot-select-row">
                 <select class="form-control slot-presenter-select">
                     <option value="">-- 발표자 선택 --</option>
@@ -1257,6 +1324,7 @@ function buildDateDetailRow(dateStr, period, draft) {
                            data-period="${period.key}" placeholder="발표 시간 (예: ${period.key === 'AM' ? '1000' : '1400'})" value="${draft.time}">
                     <button type="button" class="btn btn-sm btn-success btn-modal-confirm-slot">확정</button>
                 </div>
+                `}
             </td>
             <td class="center">
                 ${confirmedList ? `<div class="slot-confirmed-row">${confirmedList}</div>` : ''}
@@ -1303,7 +1371,8 @@ function renderPresenterList(categoryFilter = 'all') {
             const tag = showTag ? `<span class="round-tag">${roundName(p, round)}</span>` : '';
             if (!r) return `<div class="roster-round-line">${tag}<span class="presenter-list-pending">미정</span></div>`;
             const { m, d, dayName } = formatDateWithDay(r.date);
-            return `<div class="roster-round-line">${tag}<strong>${Number(m)}월 ${Number(d)}일 (${dayName}) ${r.time}~${getEndTime30Min(r.time)}</strong></div>`;
+            const isPast = isPastWeekDate(r.date);
+            return `<div class="roster-round-line ${isPast ? 'is-past-schedule' : ''}">${tag}<strong>${Number(m)}월 ${Number(d)}일 (${dayName}) ${r.time}~${getEndTime30Min(r.time)}</strong>${isPast ? '<span class="past-schedule-tag">지남</span>' : ''}</div>`;
         }).join('');
         return `
             <tr class="${isFullyReserved(p) ? 'is-confirmed' : ''}">
@@ -1385,7 +1454,8 @@ function renderRosterTable(list) {
             const tag = showTag ? `<span class="round-tag">${tagName(round)}</span>` : '';
             if (!r) return `<div class="roster-round-line">${tag}<span class="presenter-list-pending">미정</span></div>`;
             const { m, d, dayName } = formatDateWithDay(r.date);
-            return `<div class="roster-round-line">${tag}<span class="status-badge confirmed">${Number(m)}월 ${Number(d)}일 (${dayName}) ${r.time}~${getEndTime30Min(r.time)} <button type="button" class="btn-roster-cancel badge-cancel-x" data-id="${p.id}" data-round="${round}" title="${tagName(round)} 예약 취소" aria-label="취소">✕</button></span></div>`;
+            const isPast = isPastWeekDate(r.date);
+            return `<div class="roster-round-line">${tag}<span class="status-badge confirmed ${isPast ? 'is-past-schedule' : ''}"><span class="schedule-badge-text">${Number(m)}월 ${Number(d)}일 (${dayName}) ${r.time}~${getEndTime30Min(r.time)}</span>${isPast ? '<span class="past-schedule-tag">지남</span>' : ` <button type="button" class="btn-roster-cancel badge-cancel-x" data-id="${p.id}" data-round="${round}" title="${tagName(round)} 예약 취소" aria-label="취소">✕</button>`}</span></div>`;
         }).join('')}</div>`;
 
         return `
@@ -1537,18 +1607,19 @@ function renderMonthlyCalendar() {
     document.getElementById('chipNov').className = `btn-chip ${month === 11 ? 'active' : ''}`;
     document.getElementById('chipDec').className = `btn-chip ${month === 12 ? 'active' : ''}`;
 
-    renderWeekdayCalendar(document.getElementById('calendarGridBody'), month, (cell, { dateStr, dayNum }) => {
+    renderWeekdayCalendar(document.getElementById('calendarGridBody'), month, (cell, { dateStr, dayNum, isRowStart }) => {
+        const isPast = isPastWeekDate(dateStr);
         const cs = presenter.confirmedSchedule;
         const isConfirmed = cs && cs.date === dateStr;
-        const matchPeriods = getAllMatchPeriods(presenter, dateStr);
+        const matchPeriods = isPast ? [] : getAllMatchPeriods(presenter, dateStr);
 
-        cell.className = `cal-day-cell ${isConfirmed ? 'confirmed-day' : ''}`;
+        cell.className = `cal-day-cell ${isConfirmed ? 'confirmed-day' : ''} ${isPast ? 'is-past-week' : ''}`;
 
-        let badgeHtml = '';
+        let badgeHtml = isPast && isRowStart ? '<span class="past-week-badge">지난 주</span>' : '';
         let chipsHtml = '';
         if (isConfirmed) {
-            badgeHtml = `<span class="cal-day-badge badge-confirmed">확정</span>`;
-            chipsHtml = `<div class="cal-slot-chip confirmed-chip" style="font-size:0.7rem; padding:2px 4px;">${cs.time} 확정</div>`;
+            if (!isPast) badgeHtml = `<span class="cal-day-badge badge-confirmed">확정</span>`;
+            chipsHtml = `<div class="cal-slot-chip confirmed-chip ${isPast ? 'is-past-chip' : ''}" style="font-size:0.7rem; padding:2px 4px;">${cs.time} ${isPast ? '종료' : '확정'}</div>`;
         } else if (matchPeriods.length > 0) {
             badgeHtml = `<span class="cal-day-badge badge-golden">전원가능</span>`;
             chipsHtml = `<div class="cal-slot-chip golden" style="font-size:0.7rem; padding:2px 4px;">✓ ${matchPeriods.map(k => getPeriod(k).label).join('·')} 가능</div>`;
@@ -1612,7 +1683,8 @@ function renderWeeklyTimetable() {
     weeks.forEach((w, idx) => {
         const opt = document.createElement('option');
         opt.value = idx;
-        opt.textContent = `제 ${idx + 1}주차: ${w.label}`;
+        const pastWeek = isPastWeekDate(w.days[0].dateStr);
+        opt.textContent = `제 ${idx + 1}주차: ${w.label}${pastWeek ? ' (지난 주)' : ''}`;
         if (idx === appState.currentWeekIndex) opt.selected = true;
         weekSelect.appendChild(opt);
     });
@@ -1622,10 +1694,11 @@ function renderWeeklyTimetable() {
 
     let tableHtml = `<table class="weekly-table"><thead><tr><th style="width: 100px;">시간대</th>`;
     displayDays.forEach(d => {
+        const isPast = isPastWeekDate(d.dateStr);
         tableHtml += `
-            <th>
+            <th class="${isPast ? 'is-past-week' : ''}">
                 ${d.dayName}요일
-                <span class="date-sub">${d.month}월 ${d.dayNum}일</span>
+                <span class="date-sub">${d.month}월 ${d.dayNum}일${isPast ? ' · 지남' : ''}</span>
             </th>
         `;
     });
@@ -1635,16 +1708,19 @@ function renderWeeklyTimetable() {
         tableHtml += `<tr><td class="time-col" style="font-size:0.75rem;"><strong>${period.label}</strong><br>${period.range}</td>`;
 
         displayDays.forEach(d => {
+            const isPast = isPastWeekDate(d.dateStr);
             const slot = `${d.dateStr} ${period.key}`;
             const analysis = analyzeSlotForStudent(presenter, slot);
             const isConfirmed = cs && cs.date === d.dateStr && schedulePeriod(cs) === period.key;
 
-            let cellClass = 'week-slot-cell';
+            let cellClass = `week-slot-cell${isPast ? ' is-past-week' : ''}`;
             let cellContent = '';
             if (isConfirmed) {
                 cellClass += ' slot-confirmed';
-                cellContent = `<span class="slot-inner-badge" style="cursor:pointer;" title="클릭하여 확정 취소">${cs.time} 확정 (취소)</span>`;
-            } else if (analysis.isAllMatch) {
+                cellContent = isPast
+                    ? `<span class="slot-inner-badge">${cs.time} 종료</span>`
+                    : `<span class="slot-inner-badge" style="cursor:pointer;" title="클릭하여 확정 취소">${cs.time} 확정 (취소)</span>`;
+            } else if (!isPast && analysis.isAllMatch) {
                 cellClass += ' slot-all';
                 cellContent = `<span class="slot-inner-badge">✓ 전원 가능</span>`;
             } else {
@@ -1652,9 +1728,9 @@ function renderWeeklyTimetable() {
                 cellContent = `<span style="font-size:0.7rem; color:#cbd5e1;">-</span>`;
             }
 
-            const tooltip = `[${d.dateStr} ${period.label}]\n가능 교수님: ${analysis.availableNames.join(', ') || '없음'}\n불가: ${analysis.unavailableNames.join(', ') || '없음'}`;
+            const tooltip = `[${d.dateStr} ${period.label}${isPast ? ' · 지난 주' : ''}]\n가능 교수님: ${analysis.availableNames.join(', ') || '없음'}\n불가: ${analysis.unavailableNames.join(', ') || '없음'}`;
             tableHtml += `
-                <td class="${cellClass}" title="${tooltip}" data-date="${d.dateStr}" data-confirmed="${isConfirmed ? 'true' : 'false'}">
+                <td class="${cellClass}" title="${tooltip}" data-date="${d.dateStr}" data-confirmed="${isConfirmed ? 'true' : 'false'}" data-past="${isPast ? 'true' : 'false'}">
                     ${cellContent}
                 </td>
             `;
@@ -1668,7 +1744,7 @@ function renderWeeklyTimetable() {
 
     matrixContainer.querySelectorAll('.week-slot-cell').forEach(cell => {
         cell.addEventListener('click', () => {
-            if (cell.getAttribute('data-confirmed') === 'true') {
+            if (cell.getAttribute('data-confirmed') === 'true' && cell.getAttribute('data-past') !== 'true') {
                 cancelConfirmationWithPrompt(presenter);
             } else {
                 appState.currentDayDate = cell.getAttribute('data-date');
@@ -1681,16 +1757,17 @@ function renderWeeklyTimetable() {
 function renderDailyDetail() {
     const presenter = getCurrentPresenter();
     const dateStr = appState.currentDayDate;
+    const isPast = isPastWeekDate(dateStr);
     const { y, m, d, dayName } = formatDateWithDay(dateStr);
 
-    document.getElementById('currentDayTitle').textContent = `${y}년 ${m}월 ${d}일 (${dayName}요일)`;
+    document.getElementById('currentDayTitle').textContent = `${y}년 ${m}월 ${d}일 (${dayName}요일)${isPast ? ' · 지난 주' : ''}`;
     document.getElementById('directDatePicker').value = dateStr;
 
     const reviewers = presenter.reviewers || [];
     const matrixContainer = document.getElementById('dailyMatrix');
     const cs = presenter.confirmedSchedule;
 
-    let tableHtml = `<table class="daily-table"><thead><tr><th style="width: 110px;" class="center">시간대</th>`;
+    let tableHtml = `${isPast ? '<div class="past-week-notice" style="margin:12px;">지난 주 일정입니다. 내역 확인만 가능합니다.</div>' : ''}<table class="daily-table ${isPast ? 'is-past-week' : ''}"><thead><tr><th style="width: 110px;" class="center">시간대</th>`;
     reviewers.forEach(r => {
         tableHtml += `
             <th>
@@ -1715,7 +1792,7 @@ function renderDailyDetail() {
         const isConfirmed = cs && cs.date === dateStr && schedulePeriod(cs) === period.key;
 
         tableHtml += `
-            <tr class="${analysis.isAllMatch ? 'daily-time-row golden-row' : 'daily-time-row'}">
+            <tr class="${!isPast && analysis.isAllMatch ? 'daily-time-row golden-row' : 'daily-time-row'}${isPast ? ' is-past-row' : ''}">
                 <td class="center slot-period-cell"><strong>${period.label}</strong><span>${period.range}</span></td>
         `;
 
@@ -1723,7 +1800,7 @@ function renderDailyDetail() {
             const avail = isProfAvailable(r.name, slot);
             tableHtml += `
                 <td>
-                    <button class="daily-cell-btn ${avail ? 'status-yes' : 'status-no'}" data-prof-name="${r.name}" data-slot="${slot}">
+                    <button class="daily-cell-btn ${avail ? 'status-yes' : 'status-no'}" data-prof-name="${r.name}" data-slot="${slot}" ${isPast ? 'disabled' : ''}>
                         ${avail ? '✓ 참석 가능' : '— 불가'}
                     </button>
                 </td>
@@ -1740,7 +1817,11 @@ function renderDailyDetail() {
         }
 
         let actionBtn = '';
-        if (isConfirmed) {
+        if (isPast) {
+            actionBtn = isConfirmed
+                ? `<span class="status-badge confirmed is-past-schedule"><span class="schedule-badge-text">${cs.time} 확정</span><span class="past-schedule-tag">지남</span></span>`
+                : `<span style="font-size:0.75rem; color:#94a3b8; font-weight:500;">지난 주</span>`;
+        } else if (isConfirmed) {
             actionBtn = `<button class="btn btn-sm btn-danger btn-direct-cancel-final" title="클릭하여 확정을 취소합니다">${cs.time} 확정 취소</button>`;
         } else if (analysis.isAllMatch) {
             actionBtn = `<button class="btn btn-sm btn-success btn-select-final" data-period="${period.key}">이 시간대로 확정</button>`;
@@ -1758,27 +1839,29 @@ function renderDailyDetail() {
     tableHtml += `</tbody></table>`;
     matrixContainer.innerHTML = tableHtml;
 
-    matrixContainer.querySelectorAll('.daily-cell-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const pName = btn.getAttribute('data-prof-name');
-            toggleProfAvailability(pName, btn.getAttribute('data-slot'));
-            renderDailyDetail();
-            updateDetailBanner();
-            showToast(`${pName}의 일정이 수정되었습니다.`);
+    if (!isPast) {
+        matrixContainer.querySelectorAll('.daily-cell-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const pName = btn.getAttribute('data-prof-name');
+                toggleProfAvailability(pName, btn.getAttribute('data-slot'));
+                renderDailyDetail();
+                updateDetailBanner();
+                showToast(`${pName}의 일정이 수정되었습니다.`);
+            });
         });
-    });
 
-    matrixContainer.querySelectorAll('.btn-select-final').forEach(btn => {
-        btn.addEventListener('click', () => {
-            openConfirmModal(presenter, dateStr, btn.getAttribute('data-period'));
+        matrixContainer.querySelectorAll('.btn-select-final').forEach(btn => {
+            btn.addEventListener('click', () => {
+                openConfirmModal(presenter, dateStr, btn.getAttribute('data-period'));
+            });
         });
-    });
 
-    matrixContainer.querySelectorAll('.btn-direct-cancel-final').forEach(btn => {
-        btn.addEventListener('click', () => {
-            cancelConfirmationWithPrompt(presenter);
+        matrixContainer.querySelectorAll('.btn-direct-cancel-final').forEach(btn => {
+            btn.addEventListener('click', () => {
+                cancelConfirmationWithPrompt(presenter);
+            });
         });
-    });
+    }
 }
 
 function renderRecommendations() {
@@ -2244,6 +2327,12 @@ function renderAll() {
 
 // Global Event Listeners
 document.addEventListener('DOMContentLoaded', () => {
+    const defaultMonth = getDefaultScheduleMonth();
+    appState.profCalendarMonth = defaultMonth;
+    appState.calendarMonth = defaultMonth;
+    appState.currentDayDate = getDefaultScheduleDate();
+    appState.currentWeekIndex = getDefaultWeekIndex();
+
     document.querySelector('.presenter-selector-box').hidden = !SHOW_HEADER_PRESENTER_SELECT;
     document.getElementById('btnNavHome').hidden = !SHOW_HEADER_HOME_BUTTON;
     renderProfFilterChips();
@@ -2293,10 +2382,11 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btnProfPickAll').addEventListener('click', () => {
         const profName = appState.profFilterTarget;
         const month = appState.profCalendarMonth;
+        if (!getEditableMonthSlots(month).length) return;
         const makeAvailable = !isProfMonthFull(profName, month);
         setProfMonthAvailability(profName, month, makeAvailable);
         renderAll();
-        showToast(`${profName}: ${month}월 평일 ${makeAvailable ? '전체 가능으로 설정' : '전체 해제'}했습니다.`);
+        showToast(`${profName}: ${month}월 남은 평일 ${makeAvailable ? '전체 가능으로 설정' : '전체 해제'}했습니다.`);
     });
     document.getElementById('btnProfPickDone').addEventListener('click', () => {
         appState.profFilterTarget = 'all';
@@ -2380,6 +2470,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 날짜별 현황 모달: 교수님 가능 여부 지정 / 확정 / 취소 (표를 다시 그려도 동작하도록 위임)
     document.getElementById('dateProfDetailContent').addEventListener('click', (e) => {
+        if (isPastWeekDate(appState.detailModalDate)) return;
+
         const toggle = e.target.closest('.slot-prof-toggle');
         if (toggle) {
             toggleProfAvailability(toggle.dataset.prof, `${appState.detailModalDate} ${toggle.dataset.period}`);
